@@ -45,6 +45,7 @@ from .block0 import parse_block0
 from .device_sweep import (
     DEVICE_SWEEP_MAX_KEYS,
     DeviceSweepError,
+    DeviceSweepNoKeys,
     DeviceSweepUnsupported,
     run_device_sweep,
 )
@@ -161,9 +162,10 @@ def _write_sector_keyfile(
 # ── on-device sweep policy (Fase 4, tarea 4.1) ────────────────────────────────
 #
 # The firmware can run the sweep itself — ONE `mifare check` round-trip — but
-# only with ITS OWN candidate universe: the compact embedded dictionary (32
-# keys) plus the persistent key-store, or an explicit list of at most 64 keys
-# passed with `--keys`. The host sweep knows more (the 2477-key bundled
+# only with ITS OWN candidate universe: the persistent key-store (the keys the
+# user recorded; the firmware ships none of its own), or an explicit list of
+# at most 64 keys passed with `--keys`. The host sweep knows more (the 2477-key
+# bundled
 # dictionary, the named families, the UID-derived schemes) but pays one USB
 # round-trip per candidate key.
 #
@@ -175,8 +177,8 @@ def _write_sector_keyfile(
 #          single key type) keep the host sweep: the device's table is smaller,
 #          and silently narrowing the coverage would turn a key the host
 #          recovers into a false "unknown".
-#   device force the device sweep: its own universe (embedded dictionary +
-#          key-store) or the explicit `--keys` list.
+#   device force the device sweep: its own universe (the user's key-store) or
+#          the explicit `--keys` list.
 #   host   force the host sweep — today's behaviour, unchanged.
 def _plan_device_sweep(
     mode: str,
@@ -440,7 +442,7 @@ def _sweep_on_device(
         universe = (
             f"{len(device_keys)} key(s)"
             if device_keys
-            else "the device's dictionary + key-store"
+            else "the keys recorded on the board"
         )
         print_info(
             f"Checking {target} — on-device sweep, {sectors} sector(s) x "
@@ -477,6 +479,16 @@ def _sweep_on_device(
                 "host-driven sweep"
             )
         return None
+    except DeviceSweepNoKeys:
+        # Not a sweep failure: the board just has no dictionary yet. Surface
+        # the firmware's own guidance plainly instead of as a crash.
+        print_warning(
+            "no keys recorded on the board — the device sweep has nothing to "
+            "try. Record a dictionary first: 'mifare keys import <file>' or "
+            "'mifare keys add <hex12>'. (Or sweep this computer's bundled "
+            "dictionary with --mode host.)"
+        )
+        raise SystemExit(1)
     except DeviceSweepError as e:
         print_error(f"device sweep failed: {e}")
         raise SystemExit(1)
@@ -714,9 +726,10 @@ def _trailer_read_pass(
     help="Where the sweep runs. 'auto' (default) uses the device's own sweep "
     "when both sides can try the same candidates (an explicit --keys list of "
     f"<= {DEVICE_SWEEP_MAX_KEYS} keys) and the host-driven sweep otherwise; "
-    "'device' forces the device sweep (one round-trip, its embedded "
-    "dictionary + key-store); 'host' forces the host sweep (the full bundled "
-    "dictionary, one USB round-trip per candidate).",
+    "'device' forces the device sweep (one round-trip, ONLY the keys you "
+    "recorded on the board with 'mifare keys import/add'); 'host' forces the "
+    "host sweep (the dictionary bundled with these tools, run from this "
+    "computer, one USB round-trip per candidate).",
 )
 @click.option(
     "--fresh",

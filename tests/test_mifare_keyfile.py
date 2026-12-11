@@ -44,6 +44,15 @@ def test_loader_uppercases_and_dedups_preserving_order(tmp_path):
     assert load_keys([str(f)]) == ["FFFFFFFFFFFF", "A0A1A2A3A4A5"]
 
 
+def test_loader_accepts_trailing_comments(tmp_path):
+    f = tmp_path / "keys.keys"
+    f.write_text(
+        "FFFFFFFFFFFF # default\nA0A1A2A3A4A5\t#MAD\n# D3F7D3F7D3F7\nFFFFFFFFFFFF, # junk\n",
+        encoding="utf-8",
+    )
+    assert load_keys([str(f)]) == ["FFFFFFFFFFFF", "A0A1A2A3A4A5"]
+
+
 def test_loader_unions_multiple_files(tmp_path):
     a = tmp_path / "a.keys"
     b = tmp_path / "b.keys"

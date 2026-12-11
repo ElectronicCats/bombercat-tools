@@ -60,7 +60,7 @@ def _wait_for_mifare_card(link, timeout: float, sweep_timeout: Optional[float] =
 
     The firmware opens that session only AFTER its on-detection auto-probe has
     swept every sector, and that sweep lasts as long as the card needs: ~11 s
-    measured on a 1K card with default keys, and minutes on a card whose
+    measured on a 1K card with a small recorded dictionary, and minutes on a card whose
     sectors nothing opens. `timeout` therefore only bounds "did the user tap
     at all"; once the sweep's own per-sector lines start arriving (the proof
     that the card was seen), the wait extends to `sweep_timeout` so a slow

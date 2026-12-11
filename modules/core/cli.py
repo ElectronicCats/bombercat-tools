@@ -236,7 +236,9 @@ def _next_steps(detection):
             "passthrough firmware: bridge the ESP32 with an external serial tool"
         )
     elif fw.can(CAP_MIFARE):
-        steps.append("bombercat tags mifare keys     — list the built-in default keys")
+        steps.append(
+            "bombercat tags mifare keys     — list the keys recorded on the board"
+        )
         steps.append(
             "bombercat tags mifare auth ... — authenticate a sector (tap a card)"
         )

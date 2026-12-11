@@ -25,7 +25,7 @@ out of reach on this hardware. Two consequences run through the whole module:
 
 | Command | Module | Needs device? | Role |
 |---|---|---|---|
-| `auth` / `read` / `write` / `sector` / `keys` | [`cli.py`](cli.py) | yes | Single-block / single-sector access; `keys` lists firmware defaults. |
+| `auth` / `read` / `write` / `sector` / `keys` | [`cli.py`](cli.py) | yes | Single-block / single-sector access; `keys` lists the keys you recorded on the board. |
 | `check` | [`check.py`](check.py) | yes | Dictionary attack: try known keys against every sector; recover key B off readable trailers. |
 | `dump` | [`dump.py`](dump.py) | yes | Read the whole card in one pass to canonical JSON (`--out`) / `.mfd` / `.eml`. |
 | `analyze` | [`analyze.py`](analyze.py) | **no** | Offline security report from a dump JSON (MAD, value blocks, weak keys, access bits, gaps). |

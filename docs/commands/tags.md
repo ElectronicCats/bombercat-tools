@@ -196,9 +196,10 @@ A published (pre-FW-1) image, still on legacy text:
 Tap a Mifare Classic card to let the firmware select it — `auth`, `read`, `write`, `sector`, `check`, `dump`, `restore` and `write-text` all wait for this automatically (default 5s, `-t/--timeout` to change it — `write-text` defaults to `15`) if no card is selected yet. The card then stays selected for ~10s of inactivity between commands before the firmware closes the session and re-arms discovery.
 
 ```sh
-bombercat tags mifare keys                                            # list the keys the sweep tries (defaults + stored), no card needed
-bombercat tags mifare keys add A0A1A2A3A4A5                           # persist a custom key in the board's flash
-bombercat tags mifare keys remove 3                                   # drop a stored key by index (0..2 are defaults) or by its 12-hex value
+bombercat tags mifare keys                                            # list the keys recorded on the board (+ stored/capacity/free), no card needed
+bombercat tags mifare keys import my.keys                             # batch-load your own dictionary in one flash write
+bombercat tags mifare keys add A0A1A2A3A4A5                           # persist one more key in the board's flash
+bombercat tags mifare keys remove 3                                   # drop a stored key by its index in `mifare keys` (0-based) or by its 12-hex value
 bombercat tags mifare keys clear                                      # drop every stored custom key
 bombercat tags mifare keys autostore on                              # after a sweep, auto-persist the custom keys it confirmed (off by default)
 bombercat tags mifare standalone --on                                 # the board runs the whole workflow by itself, no card needed
@@ -215,6 +216,10 @@ bombercat tags mifare write-text "carnet: 12345" --sector 1 -k card.keys  # enco
 **Standalone mode** (`mifare standalone [--on|--off]`, no card needed) makes the board finish the job **by itself** when it detects a card: the dictionary sweep, then the dump of the sectors it cracked, then everything emitted over the serial port — so the board can be used in the field with no PC attached. The setting lives in the board's flash and survives a reset; the keys it uses are the ones in its key-store (`mifare keys add/import/remove/clear`, persisted) — the firmware ships no keys of its own, so an empty store finds nothing.
 
 **The key-store** (`mifare keys …`, no card needed) is the set of keys the board keeps in its own flash — the firmware ships none of its own, so this store **is** the board's dictionary for both the sweep and the auto-probe. `mifare keys` lists the stored keys, indexed contiguously from 0; `add <hex12>` persists one (rejected if it is already stored or the store is full); `import <file>` batch-loads a whole key dictionary in a single flash write; `remove <hex12|index>` and `clear` drop them; `autostore on|off` (**off by default**) makes a sweep auto-persist the keys it confirmed — the ones not already stored — at most one flash write per sweep. Autostore only changes what a sweep *keeps*, never how it cracks a card.
+
+> **Not the same dictionary as the host sweep.** The ~2477-key dictionary bundled with these tools is used only by the **host** sweep (`mifare check --mode host`), on your computer; it is never copied to the board. The board's key-store holds **only what you record**. Onboarding: `mifare keys import <file>` → `mifare keys` (check `stored/capacity/free`) → `mifare check --mode device`. With an empty store, `mifare check --mode device` answers `no keys recorded; use 'mifare keys import' …` and the auto-probe logs `:mifare_check_note no-keys` instead of sweeping. See [On-device sweep](#tags-mifare-check-on-device).
+>
+> After **updating the MifareClassic firmware**, a store saved by an older layout version is discarded (it falls back to empty rather than being misread): re-run `mifare keys import`.
 
 **The field trigger (the button).** The BomberCat board has two push buttons: **SW1** is the board's *reset* (the RP2040's RUN pin — pressing it reboots the board), and **SW2** (labelled *GPIO* on the board) is the **user button**: RP2040 **GPIO17 = Arduino D5**, active LOW. It is the same button the MagSpoof sketch triggers with. It speaks two gestures:
 
@@ -322,14 +327,14 @@ Worst case (a card using no known key) means trying the full dictionary against 
 | Mode | Who sweeps | Candidate universe |
 |---|---|---|
 | `auto` (default) | the device **only** when both sides can try the same candidates — an explicit `--keys` list of ≤ 64 keys — otherwise the host | identical to what the host would have tried |
-| `device` | the device, always | the keys stored in the device (`mifare keys`, up to 64), or the explicit `--keys` list |
+| `device` | the device, always | only the keys **you** recorded on the board (`mifare keys import/add`, up to 64; nothing if the store is empty), or the explicit `--keys` list |
 | `host` | the host | the full bundled dictionary (2477 keys) + `--dict` families + `--uid-derived` schemes |
 
-The default keeps the host sweep on purpose: the device's table is smaller, and silently narrowing the coverage would turn a key the host recovers into a false `unknown`. `auto` therefore only moves the sweep to the device when the candidate set is provably the same on both sides. `--mode device` is the field mode: the device sweeps with the keys **you** curated into it (`bombercat tags mifare keys add …`, persisted in the board's flash), which is also what the standalone, PC-less flow uses.
+The default keeps the host sweep on purpose: the device's table is smaller, and silently narrowing the coverage would turn a key the host recovers into a false `unknown`. `auto` therefore only moves the sweep to the device when the candidate set is provably the same on both sides. `--mode device` is the field mode: the device sweeps with the keys **you** curated into it (`bombercat tags mifare keys import <file>` / `keys add …`, persisted in the board's flash), which is also what the standalone, PC-less flow uses.
 
 ```sh
 bombercat tags mifare check --keys mine.dic          # auto: the device sweeps (same candidates)
-bombercat tags mifare check --mode device             # the device's own dictionary + key-store
+bombercat tags mifare check --mode device             # the keys you recorded on the board
 bombercat tags mifare check --mode host --dict all    # the host sweeps the full dictionary
 ```
 

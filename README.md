@@ -118,7 +118,7 @@ Working with Mifare Classic cards? `bombercat flash MifareClassic` — authentic
 read/write blocks, and dump or restore a whole card:
 
 ```sh
-bombercat tags mifare keys                                       # list built-in default keys
+bombercat tags mifare keys                                       # list the keys the sweep will try
 bombercat tags mifare check -o card.keys                         # recover each sector's keys to a keyfile
 bombercat tags mifare dump --keys-file card.keys --out card.json # read the whole card to file
 bombercat tags mifare restore --dump card.json                   # write a dump back (magic card)

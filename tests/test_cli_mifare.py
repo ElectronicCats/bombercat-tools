@@ -224,6 +224,7 @@ def test_mifare_keys_lists_the_stored_keys(runner, use_link):
     assert "FFFFFFFFFFFF" in out
     assert "A0A1A2A3A4A5" in out
     assert "D3F7D3F7D3F7" in out
+    assert "stored=3 capacity=64 free=61" in out  # room left in the store
 
 
 def test_mifare_keys_empty_store_guides_the_operator(runner, use_link):
@@ -235,6 +236,7 @@ def test_mifare_keys_empty_store_guides_the_operator(runner, use_link):
     assert result.exit_code == 0
     assert "no keys recorded" in out
     assert "mifare keys import" in out
+    assert "capacity=64 free=64" in out
 
 
 def test_mifare_keys_json_emits_one_object_per_key(runner, use_link):

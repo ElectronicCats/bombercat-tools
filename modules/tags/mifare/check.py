@@ -715,9 +715,10 @@ def _trailer_read_pass(
     help="Where the sweep runs. 'auto' (default) uses the device's own sweep "
     "when both sides can try the same candidates (an explicit --keys list of "
     f"<= {DEVICE_SWEEP_MAX_KEYS} keys) and the host-driven sweep otherwise; "
-    "'device' forces the device sweep (one round-trip, the keys stored on the "
-    "board); 'host' forces the host sweep (the full bundled "
-    "dictionary, one USB round-trip per candidate).",
+    "'device' forces the device sweep (one round-trip, ONLY the keys you "
+    "recorded on the board with 'mifare keys import/add'); 'host' forces the "
+    "host sweep (the dictionary bundled with these tools, run from this "
+    "computer, one USB round-trip per candidate).",
 )
 @click.option(
     "--fresh",

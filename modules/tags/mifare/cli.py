@@ -262,14 +262,16 @@ def mifare_sector_cmd(
 @device_options
 @click.pass_context
 def mifare_keys_cmd(ctx, as_json, verbose, port, device_id):
-    """List the keys the sweep will try, or manage the persistent key-store.
+    """List the keys the DEVICE sweep will try, or manage the board's key-store.
 
-    With no sub-command this lists every key `mifare check` tries: the custom
-    keys stored in the board's flash, indexed contiguously from 0. The firmware
-    ships with NO keys of its own, so an empty store lists nothing. The
-    sub-commands (add/import/remove/clear/autostore) manage the stored ones,
-    which survive a reset and feed both the sweep and the auto-probe. No card
-    needed.
+    With no sub-command this lists the keys stored in the board's flash,
+    indexed contiguously from 0, plus how much room is left. These are the
+    only keys `mifare check --mode device` and the on-detection auto-probe
+    try: the firmware ships with NO keys of its own, so an empty store lists
+    nothing — load yours with `mifare keys import <file>`. (`--mode host`
+    sweeps the dictionary bundled with these tools instead, on this computer.)
+    The sub-commands (add/import/remove/clear/autostore) manage the store,
+    which survives a reset. No card needed.
     """
     # The group runs its callback before any sub-command; only the bare
     # `mifare keys` invocation should list.
@@ -295,11 +297,15 @@ def mifare_keys_cmd(ctx, as_json, verbose, port, device_id):
             print(json.dumps({"name": name, "key": hex_value}))
         return
 
+    usage = r.data.get("mifare_keys", "")  # "stored=N capacity=C free=F"
     if not keys:
         print_dim("no keys recorded — add with 'mifare keys add <hex12>' or "
                   "batch-load a dictionary with 'mifare keys import <file>'")
+        if usage:
+            print_dim(usage)
         return
-    table = Table(title=f"MifareClassic keys @ {target}", header_style="cyan bold")
+    table = Table(title=f"MifareClassic keys @ {target}", caption=usage or None,
+                  header_style="cyan bold")
     table.add_column("name", style="cyan")
     table.add_column("key")
     for name, hex_value in keys:

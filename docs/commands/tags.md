@@ -217,6 +217,30 @@ bombercat tags mifare write-text "carnet: 12345" --sector 1 -k card.keys  # enco
 
 **The key-store** (`mifare keys …`, no card needed) is the set of keys the board keeps in its own flash — the firmware ships none of its own, so this store **is** the board's dictionary for both the sweep and the auto-probe. `mifare keys` lists the stored keys, indexed contiguously from 0; `add <hex12>` persists one (rejected if it is already stored or the store is full); `import <file>` batch-loads a whole key dictionary in a single flash write; `remove <hex12|index>` and `clear` drop them; `autostore on|off` (**off by default**) makes a sweep auto-persist the keys it confirmed — the ones not already stored — at most one flash write per sweep. Autostore only changes what a sweep *keeps*, never how it cracks a card.
 
+<a id="tags-mifare-keys-import-format"></a>
+**The `keys import` file format.** Plain UTF-8 text (any of `.keys`, `.dic` or `.md` — the extension isn't checked), **one key per line, exactly 12 hex characters** (6 bytes), upper- or lowercase:
+
+```
+# my.keys — keys for the office badges
+FFFFFFFFFFFF
+A0A1A2A3A4A5   # MAD key
+d3f7d3f7d3f7
+
+# a duplicate is dropped, keeping the first one
+FFFFFFFFFFFF
+```
+
+The rules, all host-side before anything is sent to the board:
+
+- Everything from a `#` to the end of the line is a comment, whether on its own line or after a key (`FFFFFFFFFFFF  # default`).
+- A line counts as a key only if, once its comment is removed and spaces trimmed, it is **exactly** 12 hex chars. Everything else — blank lines, Markdown prose, frontmatter — is silently skipped, so mfoc/proxmark dictionaries and the bundled `mifare_default_keys.keys` load unmodified.
+- **Write the key as 12 contiguous hex chars.** `FF FF FF FF FF FF`, `0xFFFFFFFFFFFF` or `FFFFFFFFFFFF,` are *not* keys and are skipped without a warning.
+- Keys are uppercased and de-duplicated in first-seen order.
+- A `sector:keyA:keyB` file (from `mifare check -o`) is **not** a dictionary: none of its lines is a bare key, so it imports nothing. Use the flat file from `mifare check --out` instead.
+- A file with no valid key at all fails with `no 12-hex keys found in <file>` (exit `1`) without touching the board.
+
+The board then stores what fits in its key-store (up to **64** keys): keys it already holds and keys past capacity are skipped, and it reports how many were added / duplicate / rejected / full. Check the result with `bombercat tags mifare keys` (`stored/capacity/free`).
+
 > **Not the same dictionary as the host sweep.** The ~2477-key dictionary bundled with these tools is used only by the **host** sweep (`mifare check --mode host`), on your computer; it is never copied to the board. The board's key-store holds **only what you record**. Onboarding: `mifare keys import <file>` → `mifare keys` (check `stored/capacity/free`) → `mifare check --mode device`. With an empty store, `mifare check --mode device` answers `no keys recorded; use 'mifare keys import' …` and the auto-probe logs `:mifare_check_note no-keys` instead of sweeping. See [On-device sweep](#tags-mifare-check-on-device).
 >
 > After **updating the MifareClassic firmware**, a store saved by an older layout version is discarded (it falls back to empty rather than being misread): re-run `mifare keys import`.

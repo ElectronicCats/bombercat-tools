@@ -21,9 +21,9 @@ unchanged (each attempt is still a real Crypto-1 auth over the I²C link — the
 PN7150's ceiling is untouched); what disappears is the USB-serial round-trip
 per candidate key and the host-side parse of every result.
 
-The device sweep can only use the firmware's own candidate universe: its
-compact embedded dictionary (32 keys) plus the persistent key-store
-(`mifare keys`, Fase 3), or an explicit key list passed with `--keys` (the
+The device sweep can only use the firmware's own candidate universe: the
+persistent key-store (`mifare keys`, the keys the user recorded — the firmware
+ships none of its own), or an explicit key list passed with `--keys` (the
 firmware accepts at most `MIFARE_CHECK_MAX_KEYS` = 64). It knows nothing about
 the host's named families (`--dict`) or UID-derived schemes (`--uid-derived`).
 """

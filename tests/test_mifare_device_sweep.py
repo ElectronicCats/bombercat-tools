@@ -192,8 +192,8 @@ def test_command_carries_the_sectors_and_the_keys():
 
 
 def test_auto_keeps_the_host_sweep_when_the_universe_is_bigger():
-    # No --keys: the bundled 2477-key dictionary is far bigger than the
-    # device's compact table, so the host sweep keeps the coverage.
+    # No --keys: the bundled 2477-key dictionary is far bigger than the user's
+    # on-board key-store, so the host sweep keeps the coverage.
     from modules.tags.mifare.check import _plan_device_sweep
 
     assert _plan_device_sweep("auto", [], "both", None) == (False, None)

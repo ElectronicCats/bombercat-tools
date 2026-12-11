@@ -161,9 +161,10 @@ def _write_sector_keyfile(
 # ── on-device sweep policy (Fase 4, tarea 4.1) ────────────────────────────────
 #
 # The firmware can run the sweep itself — ONE `mifare check` round-trip — but
-# only with ITS OWN candidate universe: the compact embedded dictionary (32
-# keys) plus the persistent key-store, or an explicit list of at most 64 keys
-# passed with `--keys`. The host sweep knows more (the 2477-key bundled
+# only with ITS OWN candidate universe: the persistent key-store (the keys the
+# user recorded; the firmware ships none of its own), or an explicit list of
+# at most 64 keys passed with `--keys`. The host sweep knows more (the 2477-key
+# bundled
 # dictionary, the named families, the UID-derived schemes) but pays one USB
 # round-trip per candidate key.
 #
@@ -175,8 +176,8 @@ def _write_sector_keyfile(
 #          single key type) keep the host sweep: the device's table is smaller,
 #          and silently narrowing the coverage would turn a key the host
 #          recovers into a false "unknown".
-#   device force the device sweep: its own universe (embedded dictionary +
-#          key-store) or the explicit `--keys` list.
+#   device force the device sweep: its own universe (the user's key-store) or
+#          the explicit `--keys` list.
 #   host   force the host sweep — today's behaviour, unchanged.
 def _plan_device_sweep(
     mode: str,
@@ -714,8 +715,8 @@ def _trailer_read_pass(
     help="Where the sweep runs. 'auto' (default) uses the device's own sweep "
     "when both sides can try the same candidates (an explicit --keys list of "
     f"<= {DEVICE_SWEEP_MAX_KEYS} keys) and the host-driven sweep otherwise; "
-    "'device' forces the device sweep (one round-trip, its embedded "
-    "dictionary + key-store); 'host' forces the host sweep (the full bundled "
+    "'device' forces the device sweep (one round-trip, the keys stored on the "
+    "board); 'host' forces the host sweep (the full bundled "
     "dictionary, one USB round-trip per candidate).",
 )
 @click.option(

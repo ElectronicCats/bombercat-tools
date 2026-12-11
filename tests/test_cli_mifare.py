@@ -20,6 +20,7 @@ from modules.tags.mifare.cli import (
     mifare_keys_autostore_cmd,
     mifare_keys_clear_cmd,
     mifare_keys_cmd,
+    mifare_keys_import_cmd,
     mifare_keys_remove_cmd,
     mifare_read_cmd,
     mifare_sector_cmd,
@@ -31,10 +32,15 @@ from modules.tags.mifare.restore import mifare_restore_cmd
 from modules.tags.mifare.write_text import mifare_write_text_cmd
 
 
+# The firmware ships no keys of its own (user-dictionary plan); `mifare keys`
+# lists only the keys the operator recorded, indexed contiguously from 0, each
+# tagged "custom", and ends with a `mifare_keys` usage line the listing loop
+# skips.
 _MIFARE_KEYS_LINE = ok(
-    mifare_key0="default_ff FFFFFFFFFFFF",
-    mifare_key1="default_00 000000000000",
-    mifare_key2="default_a0a1a2 A0A1A2A3A4A5",
+    mifare_key0="custom FFFFFFFFFFFF",
+    mifare_key1="custom A0A1A2A3A4A5",
+    mifare_key2="custom D3F7D3F7D3F7",
+    mifare_keys="stored=3 capacity=64 free=61",
 )
 
 
@@ -209,15 +215,26 @@ def test_mifare_sector_json_emits_sector_and_full_data(runner, use_link):
     assert payload == {"sector": 1, "data": "00" * 64}
 
 
-def test_mifare_keys_lists_every_default_key(runner, use_link):
+def test_mifare_keys_lists_the_stored_keys(runner, use_link):
     use_link(mifare_session, FakeLink(responses={"mifare keys": _MIFARE_KEYS_LINE}))
     result = runner.invoke(mifare_keys_cmd, [])
     out = flat(result.stdout)
 
     assert result.exit_code == 0
-    assert "default_ff" in out and "FFFFFFFFFFFF" in out
-    assert "default_00" in out and "000000000000" in out
-    assert "default_a0a1a2" in out and "A0A1A2A3A4A5" in out
+    assert "FFFFFFFFFFFF" in out
+    assert "A0A1A2A3A4A5" in out
+    assert "D3F7D3F7D3F7" in out
+
+
+def test_mifare_keys_empty_store_guides_the_operator(runner, use_link):
+    use_link(mifare_session, FakeLink(responses={"mifare keys": ok(
+        mifare_keys="stored=0 capacity=64 free=64")}))
+    result = runner.invoke(mifare_keys_cmd, [])
+    out = flat(result.stdout)
+
+    assert result.exit_code == 0
+    assert "no keys recorded" in out
+    assert "mifare keys import" in out
 
 
 def test_mifare_keys_json_emits_one_object_per_key(runner, use_link):
@@ -227,9 +244,9 @@ def test_mifare_keys_json_emits_one_object_per_key(runner, use_link):
 
     assert result.exit_code == 0
     assert lines == [
-        {"name": "default_ff", "key": "FFFFFFFFFFFF"},
-        {"name": "default_00", "key": "000000000000"},
-        {"name": "default_a0a1a2", "key": "A0A1A2A3A4A5"},
+        {"name": "custom", "key": "FFFFFFFFFFFF"},
+        {"name": "custom", "key": "A0A1A2A3A4A5"},
+        {"name": "custom", "key": "D3F7D3F7D3F7"},
     ]
 
 
@@ -257,15 +274,13 @@ def test_mifare_keys_add_surfaces_a_firmware_refusal(runner, use_link):
         mifare_session,
         FakeLink(
             responses={
-                "mifare keys add FFFFFFFFFFFF": err(
-                    "key is already in the built-in dictionary"
-                )
+                "mifare keys add FFFFFFFFFFFF": err("key is already stored")
             }
         ),
     )
     result = runner.invoke(mifare_keys_add_cmd, ["FFFFFFFFFFFF"])
     assert result.exit_code == 1
-    assert "already in the built-in dictionary" in flat(result.output)
+    assert "already stored" in flat(result.output)
 
 
 def test_mifare_keys_remove_by_index(runner, use_link):
@@ -311,7 +326,57 @@ def test_mifare_keys_autostore_query_and_json(runner, use_link):
 
 
 def test_mifare_keys_exposes_its_subcommands():
-    assert set(mifare_keys_cmd.commands) == {"add", "remove", "clear", "autostore"}
+    assert set(mifare_keys_cmd.commands) == {
+        "add",
+        "import",
+        "remove",
+        "clear",
+        "autostore",
+    }
+
+
+def test_mifare_keys_import_batch_loads_a_dictionary(runner, use_link, tmp_path):
+    # The host reads the keyfile, uploads every 12-hex key in one streamed
+    # command, and surfaces the board's single-write summary.
+    keyfile = tmp_path / "dict.keys"
+    keyfile.write_text(
+        "# my dictionary\n"
+        "FFFFFFFFFFFF\n"
+        "A0A1A2A3A4A5\n"
+        "not-a-key\n"  # junk: load_keys drops it before upload
+        "D3F7D3F7D3F7\n"
+    )
+    link = use_link(
+        mifare_session,
+        FakeLink(
+            responses={
+                "mifare keys import": ok(
+                    "import added=3 duplicate=0 rejected=0 full=0 count=3/64"
+                )
+            }
+        ),
+    )
+    result = runner.invoke(mifare_keys_import_cmd, [str(keyfile)])
+
+    assert result.exit_code == 0
+    assert "mifare keys import" in link.sent
+    # Only the three well-formed keys were streamed, uppercased, in order.
+    streamed = [line for line in link.sent if line in {
+        "FFFFFFFFFFFF", "A0A1A2A3A4A5", "D3F7D3F7D3F7"}]
+    assert streamed == ["FFFFFFFFFFFF", "A0A1A2A3A4A5", "D3F7D3F7D3F7"]
+    assert "added=3" in flat(result.stdout)
+
+
+def test_mifare_keys_import_rejects_an_empty_keyfile(runner, use_link, tmp_path):
+    keyfile = tmp_path / "empty.keys"
+    keyfile.write_text("# just a comment, no keys\n")
+    link = use_link(mifare_session, FakeLink())
+    result = runner.invoke(mifare_keys_import_cmd, [str(keyfile)])
+
+    assert result.exit_code == 1
+    assert "no 12-hex keys" in flat(result.output)
+    # Nothing reached the board.
+    assert not any("import" in line for line in link.sent)
 
 
 def test_mifare_reports_a_board_that_will_not_handshake(runner, use_link):

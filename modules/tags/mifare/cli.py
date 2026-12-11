@@ -52,6 +52,7 @@ from .common import (
 from .display import _sector_display_lines, _print_access_bits, _print_block0
 from .device_sweep import parse_device_trigger
 from .dump import mifare_dump_cmd
+from .keyfile import load_keys
 from .restore import mifare_restore_cmd
 from .results import mifare_results_cmd
 from .session import (
@@ -263,11 +264,12 @@ def mifare_sector_cmd(
 def mifare_keys_cmd(ctx, as_json, verbose, port, device_id):
     """List the keys the sweep will try, or manage the persistent key-store.
 
-    With no sub-command this lists every key `mifare check` tries: the
-    firmware's compiled-in defaults (indices 0..2, not removable) plus any
-    custom keys stored in the board's flash (index 3+). The sub-commands
-    (add/remove/clear/autostore) manage the stored ones, which survive a
-    reset and feed both the sweep and the auto-probe. No card needed.
+    With no sub-command this lists every key `mifare check` tries: the custom
+    keys stored in the board's flash, indexed contiguously from 0. The firmware
+    ships with NO keys of its own, so an empty store lists nothing. The
+    sub-commands (add/import/remove/clear/autostore) manage the stored ones,
+    which survive a reset and feed both the sweep and the auto-probe. No card
+    needed.
     """
     # The group runs its callback before any sub-command; only the bare
     # `mifare keys` invocation should list.
@@ -294,7 +296,8 @@ def mifare_keys_cmd(ctx, as_json, verbose, port, device_id):
         return
 
     if not keys:
-        print_dim("no keys reported")
+        print_dim("no keys recorded — add with 'mifare keys add <hex12>' or "
+                  "batch-load a dictionary with 'mifare keys import <file>'")
         return
     table = Table(title=f"MifareClassic keys @ {target}", header_style="cyan bold")
     table.add_column("name", style="cyan")
@@ -311,9 +314,10 @@ def mifare_keys_cmd(ctx, as_json, verbose, port, device_id):
 def mifare_keys_add_cmd(ctx, key, verbose, port, device_id):
     """Store a custom KEY (6 bytes, 12 hex) in the board's flash.
 
-    The key survives a reset and is tried before the built-in dictionary
-    (custom-first). A key already in the dictionary or already stored is
-    rejected. No card needed.
+    The key survives a reset and feeds the sweep — the board tries only the
+    keys you record, so this is how its dictionary gets populated. A key
+    already stored is rejected, as is one past the store's capacity. To load
+    many keys at once use `mifare keys import`. No card needed.
     """
     err = _mifare_validate_hex(key, _MIFARE_KEY_HEX_LEN, "KEY")
     if err:
@@ -328,6 +332,32 @@ def mifare_keys_add_cmd(ctx, key, verbose, port, device_id):
     print_success(r.message or f"added {key.upper()}")
 
 
+@mifare_keys_cmd.command("import")
+@click.argument("keyfile", type=click.Path(exists=True, dir_okay=False))
+@device_options
+@click.pass_context
+def mifare_keys_import_cmd(ctx, keyfile, verbose, port, device_id):
+    """Batch-load a key dictionary from KEYFILE into the board's flash.
+
+    Reads a .keys/.dic/.md dictionary (same format `mifare check --dict-file`
+    accepts), uploads every 12-hex key in one go, and the board persists them
+    with a SINGLE flash write. Duplicates and keys past the store's capacity
+    are skipped; the board reports how many were added/duplicate/rejected/full.
+    No card needed.
+    """
+    keys = load_keys([keyfile])
+    if not keys:
+        print_error(f"no 12-hex keys found in {keyfile}")
+        raise SystemExit(1)
+    level = _verbosity(ctx, verbose)
+    with _mifare_session(port, device_id, trace=make_tracer(level)) as (target, link):
+        r = link.command_stream("mifare keys import", keys)
+    if not r.ok:
+        print_error(f"import failed: {r.message}")
+        raise SystemExit(1)
+    print_success(r.message or f"imported from {keyfile}")
+
+
 @mifare_keys_cmd.command("remove")
 @click.argument("target", metavar="HEX12|INDEX")
 @device_options
@@ -335,8 +365,8 @@ def mifare_keys_add_cmd(ctx, key, verbose, port, device_id):
 def mifare_keys_remove_cmd(ctx, target, verbose, port, device_id):
     """Drop a stored key, by its 12-hex value or its index in `mifare keys`.
 
-    Indices 0..2 are the compiled-in defaults and cannot be removed; 3+ are
-    the stored keys. No card needed.
+    The index is the key's 0-based position in `mifare keys` (there are no
+    compiled-in defaults — every listed key is one you stored). No card needed.
     """
     level = _verbosity(ctx, verbose)
     with _mifare_session(port, device_id, trace=make_tracer(level)) as (
@@ -354,7 +384,7 @@ def mifare_keys_remove_cmd(ctx, target, verbose, port, device_id):
 @device_options
 @click.pass_context
 def mifare_keys_clear_cmd(ctx, verbose, port, device_id):
-    """Drop every stored custom key (the compiled-in defaults stay). No card needed."""
+    """Drop every stored key, emptying the board's dictionary. No card needed."""
     level = _verbosity(ctx, verbose)
     with _mifare_session(port, device_id, trace=make_tracer(level)) as (target, link):
         r = link.command("mifare keys clear")
@@ -372,11 +402,11 @@ def mifare_keys_clear_cmd(ctx, verbose, port, device_id):
 def mifare_keys_autostore_cmd(ctx, state, as_json, verbose, port, device_id):
     """Show or set auto-persist of recovered keys. Off by default. No card needed.
 
-    With it ON, a sweep stores the custom keys it confirmed (the ones NOT
-    already covered by a dictionary) in the board's flash — at most one write
-    per sweep — so a standalone board builds up its own key pool between
-    cards. It does NOT change how a sweep cracks a card, only what it keeps
-    afterwards. With no argument this shows the current setting.
+    With it ON, a sweep stores the keys it confirmed (the ones not already in
+    the store) in the board's flash — at most one write per sweep — so a
+    standalone board builds up its own key pool between cards. It does NOT
+    change how a sweep cracks a card, only what it keeps afterwards. With no
+    argument this shows the current setting.
     """
     level = _verbosity(ctx, verbose)
     with _mifare_session(port, device_id, trace=make_tracer(level)) as (target, link):

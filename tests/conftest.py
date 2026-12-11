@@ -157,6 +157,22 @@ class FakeLink:
                 return self._resolve(self.responses[key])
         return Response(ok=True)
 
+    def command_stream(
+        self, line: str, payload, read_timeout: Optional[float] = None
+    ) -> Response:
+        """Mirror DeviceLink.command_stream: record the command and each
+        streamed payload line in `self.sent`, then answer like `command`."""
+        line = line.strip()
+        self.sent.append(line)
+        for p in payload:
+            self.sent.append(p.strip())
+        if self._trace is not None:
+            self._trace("tx", line)
+        for key in (line, line.split(" ")[0]):
+            if key in self.responses:
+                return self._resolve(self.responses[key])
+        return Response(ok=True)
+
     def _resolve(self, value) -> Response:
         if isinstance(value, list):
             value = value.pop(0) if len(value) > 1 else value[0]

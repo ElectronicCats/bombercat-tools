@@ -55,7 +55,9 @@ def test_keystore_self_check(tmp_path):
     # fixed-width integer and size types, so a throwaway stub is enough.
     stub = tmp_path / "stub"
     stub.mkdir()
-    (stub / "Arduino.h").write_text("#pragma once\n#include <cstdint>\n#include <cstddef>\n")
+    (stub / "Arduino.h").write_text(
+        "#pragma once\n#include <cstdint>\n#include <cstddef>\n"
+    )
 
     out = tmp_path / "mifare_keystore"
     compile_cmd = [

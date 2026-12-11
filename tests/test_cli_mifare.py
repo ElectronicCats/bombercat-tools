@@ -228,8 +228,12 @@ def test_mifare_keys_lists_the_stored_keys(runner, use_link):
 
 
 def test_mifare_keys_empty_store_guides_the_operator(runner, use_link):
-    use_link(mifare_session, FakeLink(responses={"mifare keys": ok(
-        mifare_keys="stored=0 capacity=64 free=64")}))
+    use_link(
+        mifare_session,
+        FakeLink(
+            responses={"mifare keys": ok(mifare_keys="stored=0 capacity=64 free=64")}
+        ),
+    )
     result = runner.invoke(mifare_keys_cmd, [])
     out = flat(result.stdout)
 
@@ -275,9 +279,7 @@ def test_mifare_keys_add_surfaces_a_firmware_refusal(runner, use_link):
     use_link(
         mifare_session,
         FakeLink(
-            responses={
-                "mifare keys add FFFFFFFFFFFF": err("key is already stored")
-            }
+            responses={"mifare keys add FFFFFFFFFFFF": err("key is already stored")}
         ),
     )
     result = runner.invoke(mifare_keys_add_cmd, ["FFFFFFFFFFFF"])
@@ -363,8 +365,11 @@ def test_mifare_keys_import_batch_loads_a_dictionary(runner, use_link, tmp_path)
     assert result.exit_code == 0
     assert "mifare keys import" in link.sent
     # Only the three well-formed keys were streamed, uppercased, in order.
-    streamed = [line for line in link.sent if line in {
-        "FFFFFFFFFFFF", "A0A1A2A3A4A5", "D3F7D3F7D3F7"}]
+    streamed = [
+        line
+        for line in link.sent
+        if line in {"FFFFFFFFFFFF", "A0A1A2A3A4A5", "D3F7D3F7D3F7"}
+    ]
     assert streamed == ["FFFFFFFFFFFF", "A0A1A2A3A4A5", "D3F7D3F7D3F7"]
     assert "added=3" in flat(result.stdout)
 

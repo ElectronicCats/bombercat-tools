@@ -299,13 +299,18 @@ def mifare_keys_cmd(ctx, as_json, verbose, port, device_id):
 
     usage = r.data.get("mifare_keys", "")  # "stored=N capacity=C free=F"
     if not keys:
-        print_dim("no keys recorded — add with 'mifare keys add <hex12>' or "
-                  "batch-load a dictionary with 'mifare keys import <file>'")
+        print_dim(
+            "no keys recorded — add with 'mifare keys add <hex12>' or "
+            "batch-load a dictionary with 'mifare keys import <file>'"
+        )
         if usage:
             print_dim(usage)
         return
-    table = Table(title=f"MifareClassic keys @ {target}", caption=usage or None,
-                  header_style="cyan bold")
+    table = Table(
+        title=f"MifareClassic keys @ {target}",
+        caption=usage or None,
+        header_style="cyan bold",
+    )
     table.add_column("name", style="cyan")
     table.add_column("key")
     for name, hex_value in keys:

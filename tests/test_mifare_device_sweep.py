@@ -564,6 +564,31 @@ def test_device_mode_reports_a_failed_sweep(runner, use_link, tmp_path):
     assert "card removed mid-sweep" in flat(result.output)
 
 
+def test_device_mode_guides_the_operator_when_the_store_is_empty(
+    runner, use_link, tmp_path
+):
+    # An empty key-store is not a sweep failure: the firmware's actionable
+    # "no keys recorded" must be surfaced as guidance, not as "device sweep
+    # failed: ...".
+    use_link(
+        mifare_session,
+        FakeLink(
+            responses={
+                "mifare check --sectors 1": err(
+                    "no keys recorded; use 'mifare keys import' or "
+                    "'mifare keys add <hex12>'"
+                )
+            }
+        ),
+    )
+    result = runner.invoke(mifare_check_cmd, ["--mode", "device", "--sectors", "1"])
+    out = flat(result.output)
+    assert result.exit_code == 1
+    assert "no keys recorded" in out
+    assert "mifare keys import" in out
+    assert "device sweep failed" not in out  # not framed as a crash
+
+
 # ── the default path is untouched ────────────────────────────────────────────
 
 

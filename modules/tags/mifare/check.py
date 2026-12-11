@@ -45,6 +45,7 @@ from .block0 import parse_block0
 from .device_sweep import (
     DEVICE_SWEEP_MAX_KEYS,
     DeviceSweepError,
+    DeviceSweepNoKeys,
     DeviceSweepUnsupported,
     run_device_sweep,
 )
@@ -441,7 +442,7 @@ def _sweep_on_device(
         universe = (
             f"{len(device_keys)} key(s)"
             if device_keys
-            else "the device's dictionary + key-store"
+            else "the keys recorded on the board"
         )
         print_info(
             f"Checking {target} — on-device sweep, {sectors} sector(s) x "
@@ -478,6 +479,16 @@ def _sweep_on_device(
                 "host-driven sweep"
             )
         return None
+    except DeviceSweepNoKeys:
+        # Not a sweep failure: the board just has no dictionary yet. Surface
+        # the firmware's own guidance plainly instead of as a crash.
+        print_warning(
+            "no keys recorded on the board — the device sweep has nothing to "
+            "try. Record a dictionary first: 'mifare keys import <file>' or "
+            "'mifare keys add <hex12>'. (Or sweep this computer's bundled "
+            "dictionary with --mode host.)"
+        )
+        raise SystemExit(1)
     except DeviceSweepError as e:
         print_error(f"device sweep failed: {e}")
         raise SystemExit(1)

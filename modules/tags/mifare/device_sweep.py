@@ -73,6 +73,15 @@ class DeviceSweepError(RuntimeError):
     """The device refused or failed the on-device sweep."""
 
 
+class DeviceSweepNoKeys(DeviceSweepError):
+    """The board's key-store is empty, so the device sweep has nothing to try.
+
+    Not a failure of the sweep — the operator simply has not recorded a
+    dictionary yet (`mifare keys import`/`add`). The caller surfaces it as
+    guidance, not as a crash.
+    """
+
+
 class DeviceSweepUnsupported(DeviceSweepError):
     """The flashed firmware has no `mifare check` command (an older build)."""
 
@@ -229,6 +238,8 @@ def _classify_error(message: str) -> DeviceSweepError:
         return DeviceSweepUnsupported(
             message or "the flashed firmware has no `mifare check` command"
         )
+    if "no keys recorded" in low:
+        return DeviceSweepNoKeys(message)
     return DeviceSweepError(message or "the device sweep failed")
 
 

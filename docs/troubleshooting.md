@@ -21,6 +21,7 @@ you should never see a Python traceback. If you do, that's a bug worth reporting
 - [`magspoof nfc visa`/`nfc read`: tap wait times out with no error](#magspoof-nfc-tap-timeout)
 - [`magspoof show`: "chip required — swipe may be refused"](#magspoof-chip-required-warning)
 - [`relay server run` errors](#relay-server-issues)
+- [Spurious `-ERR unknown command <banner text>` right after the board resets](#tty-echo-banner)
 
 ---
 
@@ -456,3 +457,41 @@ reverses it if you need the original requirement back.
 The former `bombercat testserver` command is now `bombercat relay server run`.
 Its Docker fixture and smoke/verify scripts are dev tools: see
 [`testserver/README.md`](../testserver/README.md).
+
+<a id="tty-echo-banner"></a>
+## Spurious `-ERR unknown command <banner text>` right after the board resets
+
+```
+Mifare key-store: 0 custom key(s) loaded.
++OK bombercat ready
+-ERR unknown command Mifare
+-ERR unknown command Initialmifare
+```
+
+**Status: known issue, not fixed in the CLI.** Seen on Linux on 2026-12-10, with
+`MifareClassic` on the BomberCat, the first time the port was opened after a
+reflash. It was reproduced with a standalone pyserial script, not with
+`bombercat` itself. `open_serial()`
+([modules/core/usb_connection.py](../modules/core/usb_connection.py)) opens the
+port the same way, so it is exposed to the same race.
+
+**Cause.** When the board re-enumerates (reset, reflash), its tty comes back
+with the kernel defaults: cooked mode **with `echo` on**. pyserial `open()`
+switches the port to raw only *after* the `open()` syscall. The firmware prints
+its boot banner as soon as the port opens, and in that short window the line
+discipline echoes the banner back to the board. The firmware reads the echoed
+words (`Mifare`, `Initial…`) as commands and answers `-ERR unknown command …`.
+Those stray `-ERR` lines can be taken for the reply to the first real command.
+After the first open the port stays raw, so later opens are clean until the next
+re-enumeration.
+
+**Workaround.** Before opening the port, set it to raw with echo off:
+
+```bash
+stty -F /dev/ttyACM1 115200 raw -echo -echoe -echok -echoctl -echoke
+```
+
+**Possible fix (CLI).** In `open_serial()`, after opening, wait until the
+input is quiet (drain the banner and any stray `-ERR` lines), then call
+`reset_input_buffer()` before the first command. A firmware-side alternative is
+to ignore input received in the first few hundred ms after the host asserts DTR.

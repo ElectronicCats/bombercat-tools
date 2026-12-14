@@ -118,11 +118,31 @@ Working with Mifare Classic cards? `bombercat flash MifareClassic` — authentic
 read/write blocks, and dump or restore a whole card:
 
 ```sh
-bombercat tags mifare keys                                       # list built-in default keys
 bombercat tags mifare check -o card.keys                         # recover each sector's keys to a keyfile
 bombercat tags mifare dump --keys-file card.keys --out card.json # read the whole card to file
 bombercat tags mifare restore --dump card.json                   # write a dump back (magic card)
 ```
+
+**Two dictionaries, not one.** The key sweep (`mifare check`) can run in two places,
+and each uses a different set of keys:
+
+| Sweep | Keys it tries | Where they live |
+|---|---|---|
+| **Host** (`--mode host`; also what `auto` picks without `--keys`) | the dictionary bundled with these tools (~2477 known keys, plus `--dict` families) | this repo, on your computer — the board never receives it |
+| **Device** (`--mode device`, the auto-probe, standalone mode) | **only the keys you recorded** on the board (up to 64) | the board's flash |
+
+The MifareClassic firmware ships **no keys of its own**: until you record some, the
+device sweep has nothing to try (`-ERR no keys recorded …`). Load your own dictionary once:
+
+```sh
+bombercat tags mifare keys import my.keys      # one flash write; reports added/duplicate/rejected/full
+bombercat tags mifare keys                     # check what is stored (stored=N capacity=64 free=F)
+bombercat tags mifare check --mode device      # the board sweeps with your keys
+```
+
+> After **updating the MifareClassic firmware**, the board may start with an empty
+> key-store (a store saved by an older layout is discarded, not misread): run
+> `mifare keys import` again.
 
 See [`tags mifare`](docs/commands/tags.md#tags-mifare). Reading/writing another
 party's cards is **for authorized security testing only**.

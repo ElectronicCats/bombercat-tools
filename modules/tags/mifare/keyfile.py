@@ -23,7 +23,8 @@ _SECTOR_KEYLINE_RE = re.compile(r"^(\d+):([0-9A-Fa-f]{12})?:([0-9A-Fa-f]{12})?$"
 def load_keys(paths: Iterable[str]) -> List[str]:
     """Union of one or more .keys/.dic/.md files.
 
-    Keeps only lines that are exactly 12 hex characters (after stripping),
+    Keeps only lines that are exactly 12 hex characters (after dropping a
+    trailing ``# comment`` and stripping),
     uppercases them, and deduplicates while preserving first-seen order.
     Everything else (frontmatter, prose, comments, wikilinks, blank lines)
     is silently ignored, so mfoc/proxmark keyfiles and the raw StandardKeys.md
@@ -33,7 +34,7 @@ def load_keys(paths: Iterable[str]) -> List[str]:
     for path in paths:
         with open(path, encoding="utf-8") as f:
             for raw in f:
-                line = raw.strip()
+                line = raw.split("#", 1)[0].strip()
                 if _KEY_LINE_RE.match(line):
                     seen.setdefault(line.upper(), None)
     return list(seen)

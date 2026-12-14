@@ -8,7 +8,7 @@
 
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Dict, Iterator, List, Optional
+from typing import Callable, Dict, Iterable, Iterator, List, Optional
 
 import serial
 
@@ -194,6 +194,53 @@ class DeviceLink:
         except serial.SerialException as e:
             raise DeviceError(f"serial error sending {line!r}: {e}")
 
+        return self._read_reply(deadline, line)
+
+    def command_stream(
+        self,
+        line: str,
+        payload: Iterable[str],
+        read_timeout: Optional[float] = None,
+    ) -> Response:
+        """Send a command, then stream extra lines before reading its reply.
+
+        For the firmware's line-oriented batch inputs (`mifare keys import`):
+        the command line, then one `payload` line per key, then a lone `.`
+        terminator, then the single `+OK`/`-ERR`. Any non-marker lines the
+        firmware prints meanwhile (e.g. the "paste one key per line" prompt)
+        are ignored by the reply reader, exactly as in `command`.
+
+        ponytail: writes the whole payload in one flush before reading. Fine
+        for the ≤64-key store (well under the USB-CDC buffer); if a future
+        batch command streams thousands of lines, interleave write/read.
+        """
+        if self._ser is None:
+            raise DeviceError("link not open")
+        deadline = time.monotonic() + (read_timeout or self.timeout * 4)
+
+        sent = line.strip()
+        body = "".join(f"{p.strip()}\n" for p in payload) + ".\n"
+        try:
+            self._ser.reset_input_buffer()  # strict req/response: drop stale noise
+            self._ser.write((sent + "\n" + body).encode("ascii", "replace"))
+            self._ser.flush()
+            self._tx(sent)
+        except serial.SerialTimeoutException:
+            raise DeviceError(
+                f"device did not accept {line!r} (write timed out); it may be "
+                "wedged or not running the relay firmware"
+            )
+        except serial.SerialException as e:
+            raise DeviceError(f"serial error sending {line!r}: {e}")
+
+        return self._read_reply(deadline, line)
+
+    def _read_reply(self, deadline: float, line: str) -> Response:
+        """Read serial lines until a `+OK`/`-ERR` marker or the deadline.
+
+        Shared by `command` and `command_stream`: collects `:key value` lines
+        into `data`, ignores the boot banner and unmarked log noise.
+        """
         data: Dict[str, str] = {}
         data_lines: List[str] = []
         while time.monotonic() < deadline:

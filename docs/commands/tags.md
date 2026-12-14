@@ -196,9 +196,10 @@ A published (pre-FW-1) image, still on legacy text:
 Tap a Mifare Classic card to let the firmware select it — `auth`, `read`, `write`, `sector`, `check`, `dump`, `restore` and `write-text` all wait for this automatically (default 5s, `-t/--timeout` to change it — `write-text` defaults to `15`) if no card is selected yet. The card then stays selected for ~10s of inactivity between commands before the firmware closes the session and re-arms discovery.
 
 ```sh
-bombercat tags mifare keys                                            # list the keys the sweep tries (defaults + stored), no card needed
-bombercat tags mifare keys add A0A1A2A3A4A5                           # persist a custom key in the board's flash
-bombercat tags mifare keys remove 3                                   # drop a stored key by index (0..2 are defaults) or by its 12-hex value
+bombercat tags mifare keys                                            # list the keys recorded on the board (+ stored/capacity/free), no card needed
+bombercat tags mifare keys import my.keys                             # batch-load your own dictionary in one flash write
+bombercat tags mifare keys add A0A1A2A3A4A5                           # persist one more key in the board's flash
+bombercat tags mifare keys remove 3                                   # drop a stored key by its index in `mifare keys` (0-based) or by its 12-hex value
 bombercat tags mifare keys clear                                      # drop every stored custom key
 bombercat tags mifare keys autostore on                              # after a sweep, auto-persist the custom keys it confirmed (off by default)
 bombercat tags mifare standalone --on                                 # the board runs the whole workflow by itself, no card needed
@@ -212,9 +213,37 @@ bombercat tags mifare write-text "carnet: 12345" --sector 1 -k card.keys  # enco
 
 `auth`/`read`/`write`/`sector` take `--block`/`--sector` (numeric), `--key`/`--key-type` where relevant (12 hex chars, `A` or `B`), and `--json` on the ones that return data. `read` and `write` need a sector already authenticated by `auth`; `sector` does auth + read of every block in one self-contained call. `sector` also accepts `-k, --keys-file FILE` instead of `--key`/`--key-type` — a `sector:keyA:keyB` file from `mifare check --output-keys` (tries key A, falls back to key B, and shows the real keys in the trailer line instead of the zeros the card reads back).
 
-**Standalone mode** (`mifare standalone [--on|--off]`, no card needed) makes the board finish the job **by itself** when it detects a card: the dictionary sweep, then the dump of the sectors it cracked, then everything emitted over the serial port — so the board can be used in the field with no PC attached. The setting lives in the board's flash and survives a reset; the keys it uses are the ones in its key-store (`mifare keys add/remove/clear`, persisted) plus its embedded default dictionary.
+**Standalone mode** (`mifare standalone [--on|--off]`, no card needed) makes the board finish the job **by itself** when it detects a card: the dictionary sweep, then the dump of the sectors it cracked, then everything emitted over the serial port — so the board can be used in the field with no PC attached. The setting lives in the board's flash and survives a reset; the keys it uses are the ones in its key-store (`mifare keys add/import/remove/clear`, persisted) — the firmware ships no keys of its own, so an empty store finds nothing.
 
-**The key-store** (`mifare keys …`, no card needed) is the set of custom keys the board keeps in its own flash, tried **before** the built-in dictionary (custom-first) by both the sweep and the auto-probe. `mifare keys` lists everything (defaults at indices 0..2, stored keys at 3+); `add <hex12>` persists one (rejected if it is already a default or already stored); `remove <hex12|index>` and `clear` drop them; `autostore on|off` (**off by default**) makes a sweep auto-persist the custom keys it confirmed — the ones not already covered by a dictionary — at most one flash write per sweep. Autostore only changes what a sweep *keeps*, never how it cracks a card.
+**The key-store** (`mifare keys …`, no card needed) is the set of keys the board keeps in its own flash — the firmware ships none of its own, so this store **is** the board's dictionary for both the sweep and the auto-probe. `mifare keys` lists the stored keys, indexed contiguously from 0; `add <hex12>` persists one (rejected if it is already stored or the store is full); `import <file>` batch-loads a whole key dictionary in a single flash write; `remove <hex12|index>` and `clear` drop them; `autostore on|off` (**off by default**) makes a sweep auto-persist the keys it confirmed — the ones not already stored — at most one flash write per sweep. Autostore only changes what a sweep *keeps*, never how it cracks a card.
+
+<a id="tags-mifare-keys-import-format"></a>
+**The `keys import` file format.** Plain UTF-8 text (any of `.keys`, `.dic` or `.md` — the extension isn't checked), **one key per line, exactly 12 hex characters** (6 bytes), upper- or lowercase:
+
+```
+# my.keys — keys for the office badges
+FFFFFFFFFFFF
+A0A1A2A3A4A5   # MAD key
+d3f7d3f7d3f7
+
+# a duplicate is dropped, keeping the first one
+FFFFFFFFFFFF
+```
+
+The rules, all host-side before anything is sent to the board:
+
+- Everything from a `#` to the end of the line is a comment, whether on its own line or after a key (`FFFFFFFFFFFF  # default`).
+- A line counts as a key only if, once its comment is removed and spaces trimmed, it is **exactly** 12 hex chars. Everything else — blank lines, Markdown prose, frontmatter — is silently skipped, so mfoc/proxmark dictionaries and the bundled `mifare_default_keys.keys` load unmodified.
+- **Write the key as 12 contiguous hex chars.** `FF FF FF FF FF FF`, `0xFFFFFFFFFFFF` or `FFFFFFFFFFFF,` are *not* keys and are skipped without a warning.
+- Keys are uppercased and de-duplicated in first-seen order.
+- A `sector:keyA:keyB` file (from `mifare check -o`) is **not** a dictionary: none of its lines is a bare key, so it imports nothing. Use the flat file from `mifare check --out` instead.
+- A file with no valid key at all fails with `no 12-hex keys found in <file>` (exit `1`) without touching the board.
+
+The board then stores what fits in its key-store (up to **64** keys): keys it already holds and keys past capacity are skipped, and it reports how many were added / duplicate / rejected / full. Check the result with `bombercat tags mifare keys` (`stored/capacity/free`).
+
+> **Not the same dictionary as the host sweep.** The ~2477-key dictionary bundled with these tools is used only by the **host** sweep (`mifare check --mode host`), on your computer; it is never copied to the board. The board's key-store holds **only what you record**. Onboarding: `mifare keys import <file>` → `mifare keys` (check `stored/capacity/free`) → `mifare check --mode device`. With an empty store, `mifare check --mode device` answers `no keys recorded; use 'mifare keys import' …` and the auto-probe logs `:mifare_check_note no-keys` instead of sweeping. See [On-device sweep](#tags-mifare-check-on-device).
+>
+> After **updating the MifareClassic firmware**, a store saved by an older layout version is discarded (it falls back to empty rather than being misread): re-run `mifare keys import`.
 
 **The field trigger (the button).** The BomberCat board has two push buttons: **SW1** is the board's *reset* (the RP2040's RUN pin — pressing it reboots the board), and **SW2** (labelled *GPIO* on the board) is the **user button**: RP2040 **GPIO17 = Arduino D5**, active LOW. It is the same button the MagSpoof sketch triggers with. It speaks two gestures:
 
@@ -273,7 +302,7 @@ That closes the loop the plan asks for in task 4.6: a card read in the field get
 | `--list-uid-schemes` | List the registered UID-derived key schemes and exit (no device needed). |
 | `--sectors N` | Number of sectors to check (default `16` = 1K). Max `32`; 4K's 16-block sectors (32–39) aren't supported yet. |
 | `--key-type A\|B\|both` | Which key slot(s) to try (default `both`). |
-| `--mode auto\|device\|host` | Where the sweep runs. `auto` (default) uses the **device's own sweep** when both sides can try the same candidates (an explicit `--keys` list of ≤ 64 keys) and the host-driven sweep otherwise; `device` forces the device sweep (one round-trip, the firmware's embedded dictionary + key-store); `host` forces the host sweep (the full bundled dictionary, one USB round-trip per candidate). See [On-device sweep](#tags-mifare-check-on-device). |
+| `--mode auto\|device\|host` | Where the sweep runs. `auto` (default) uses the **device's own sweep** when both sides can try the same candidates (an explicit `--keys` list of ≤ 64 keys) and the host-driven sweep otherwise; `device` forces the device sweep (one round-trip, the keys stored on the board); `host` forces the host sweep (the full bundled dictionary, one USB round-trip per candidate). See [On-device sweep](#tags-mifare-check-on-device). |
 | `--json` | Emit one JSON object on stdout instead of the table. |
 | `--out FILE` | Write the recovered keys as a keyfile (one 12-hex key per line, mfoc/proxmark-compatible). |
 | `-o, --output-keys FILE` | Write the recovered keys as one `sector:keyA:keyB` line per sector — the format [`mifare sector --keys-file`](#tags-mifare), [`mifare dump -k`](#tags-mifare-dump), [`mifare analyze -k`](#tags-mifare-analyze), [`mifare code -k`](#tags-mifare-code) and [`mifare write-text -k`](#tags-mifare-write-text) all read. A key type not recovered is left blank. |
@@ -322,14 +351,14 @@ Worst case (a card using no known key) means trying the full dictionary against 
 | Mode | Who sweeps | Candidate universe |
 |---|---|---|
 | `auto` (default) | the device **only** when both sides can try the same candidates — an explicit `--keys` list of ≤ 64 keys — otherwise the host | identical to what the host would have tried |
-| `device` | the device, always | the firmware's embedded dictionary (32 keys) + the keys stored in the device (`mifare keys`), or the explicit `--keys` list |
+| `device` | the device, always | only the keys **you** recorded on the board (`mifare keys import/add`, up to 64; nothing if the store is empty), or the explicit `--keys` list |
 | `host` | the host | the full bundled dictionary (2477 keys) + `--dict` families + `--uid-derived` schemes |
 
-The default keeps the host sweep on purpose: the device's table is smaller, and silently narrowing the coverage would turn a key the host recovers into a false `unknown`. `auto` therefore only moves the sweep to the device when the candidate set is provably the same on both sides. `--mode device` is the field mode: the device sweeps with the keys **you** curated into it (`bombercat tags mifare keys add …`, persisted in the board's flash), which is also what the standalone, PC-less flow uses.
+The default keeps the host sweep on purpose: the device's table is smaller, and silently narrowing the coverage would turn a key the host recovers into a false `unknown`. `auto` therefore only moves the sweep to the device when the candidate set is provably the same on both sides. `--mode device` is the field mode: the device sweeps with the keys **you** curated into it (`bombercat tags mifare keys import <file>` / `keys add …`, persisted in the board's flash), which is also what the standalone, PC-less flow uses.
 
 ```sh
 bombercat tags mifare check --keys mine.dic          # auto: the device sweeps (same candidates)
-bombercat tags mifare check --mode device             # the device's own dictionary + key-store
+bombercat tags mifare check --mode device             # the keys you recorded on the board
 bombercat tags mifare check --mode host --dict all    # the host sweeps the full dictionary
 ```
 
@@ -337,7 +366,7 @@ A firmware without the on-device sweep (an older build) is detected and the host
 
 **When the board is busy or gone.** Two things can happen mid-sweep, and the CLI handles both:
 
-- **The board answers `ping` but not `info`** — it is running a long operation (the firmware's own auto-probe sweep blocks its REPL for as long as the card needs — ~11 s on a 1K card with default keys). The CLI waits for the board instead of concluding that a different firmware is flashed, and it never offers to flash a board that is merely busy.
+- **The board answers `ping` but not `info`** — it is running a long operation (the firmware's own auto-probe sweep blocks its REPL for as long as the card needs — ~11 s on a 1K card with a small recorded dictionary). The CLI waits for the board instead of concluding that a different firmware is flashed, and it never offers to flash a board that is merely busy.
 - **The board disappears** (it rebooted: a reboot re-enumerates the USB CDC and kills the open port). The sweep is idempotent, so the CLI re-opens the port, waits for the board to come back and runs the sweep again. If the board does not come back, the error says so plainly instead of surfacing a raw serial error.
 
 The tap prompt is also honest about what the board is waiting for: while the firmware waits for the card to **leave the field** (its removal probe), tapping does nothing — the card has to go away for a moment. The board reports that state, and the CLI says so.
